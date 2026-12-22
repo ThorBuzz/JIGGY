@@ -13,18 +13,19 @@ export default function PuzzlePiece({
   cardboardMaps,
   size = 1,
   initialPosition = [0, 0.06, 0],
-  targetPosition = [0, 0.06, 0],
-  snapThreshold = 0.45,
+  isSnapped = false,
+  registerPiece,
   onDragChange,
-  onSnap,
+  onGroupMove,
+  onDragEnd,
 }) {
   const groupRef = useRef();
   const dragOffset = useRef(new THREE.Vector3());
   const dragPlane = useRef(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.48));
   const hitPoint = useRef(new THREE.Vector3());
   const [dragging, setDragging] = useState(false);
-  const [snapped, setSnapped] = useState(false);
   const { camera, raycaster } = useThree();
+  const id = `${row}-${col}`;
 
   const geometry = useMemo(() => {
     const geo = createPieceGeometry(edges, size, 0.09);
@@ -44,8 +45,13 @@ export default function PuzzlePiece({
     };
   }, [geometry]);
 
+  useEffect(() => {
+    registerPiece?.(id, groupRef.current);
+    return () => registerPiece?.(id, null);
+  }, [id, registerPiece]);
+
   const handlePointerDown = (e) => {
-    if (snapped) return;
+    if (isSnapped) return;
     e.stopPropagation();
     e.target.setPointerCapture?.(e.pointerId);
 
@@ -61,14 +67,21 @@ export default function PuzzlePiece({
   };
 
   const handlePointerMove = (e) => {
-    if (!dragging || snapped || !groupRef.current) return;
+    if (!dragging || isSnapped || !groupRef.current) return;
     e.stopPropagation();
 
     raycaster.setFromCamera(e.pointer, camera);
     if (raycaster.ray.intersectPlane(dragPlane.current, hitPoint.current)) {
-      groupRef.current.position.x = hitPoint.current.x + dragOffset.current.x;
-      groupRef.current.position.z = hitPoint.current.z + dragOffset.current.z;
+      const nextX = hitPoint.current.x + dragOffset.current.x;
+      const nextZ = hitPoint.current.z + dragOffset.current.z;
+      const delta = {
+        x: nextX - groupRef.current.position.x,
+        z: nextZ - groupRef.current.position.z,
+      };
+      groupRef.current.position.x = nextX;
+      groupRef.current.position.z = nextZ;
       groupRef.current.position.y = 0.48;
+      onGroupMove?.(id, delta);
     }
   };
 
@@ -77,21 +90,11 @@ export default function PuzzlePiece({
     e.stopPropagation();
     setDragging(false);
     onDragChange?.(false);
-
-    const dx = groupRef.current.position.x - targetPosition[0];
-    const dz = groupRef.current.position.z - targetPosition[2];
-    const dist = Math.hypot(dx, dz);
-
-    if (dist <= snapThreshold) {
-      groupRef.current.position.set(targetPosition[0], targetPosition[1], targetPosition[2]);
-      setSnapped(true);
-      onSnap?.(`${row}-${col}`);
-    } else {
-      groupRef.current.position.y = initialPosition[1];
-    }
+    groupRef.current.position.y = initialPosition[1];
+    onDragEnd?.(id);
   };
 
-  const activeTilt = snapped ? 0 : dragging ? 0.04 : warpTilt;
+  const activeTilt = isSnapped ? 0 : dragging ? 0.04 : warpTilt;
 
   return (
     <group
@@ -112,7 +115,7 @@ export default function PuzzlePiece({
           bumpScale={0.006}
           roughness={0.48}
           metalness={0.01}
-          clearcoat={snapped ? 0.28 : 0.22}
+          clearcoat={isSnapped ? 0.28 : 0.22}
           clearcoatRoughness={0.42}
           emissive={dragging ? '#e0f2fe' : '#000000'}
           emissiveIntensity={dragging ? 0.07 : 0}
